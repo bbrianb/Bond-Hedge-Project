@@ -233,14 +233,24 @@ def run_simulation(market_data: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def save_results_csv(results: pd.DataFrame, output_path: Path | None = None) -> Path:
+    """Save the simulation results as an unformatted CSV file."""
+    if output_path is None:
+        output_path = Path(__file__).with_name("bond_hedge_results.csv")
+    results.to_csv(output_path, index=False)
+    return output_path
+
+
 def main() -> None:
     results = run_simulation(load_market_data())
+    output_path = save_results_csv(results)
     print("\nFour-year fixed-coupon Treasury bond with a futures hedge")
     print("Rates: FRED constant-maturity Treasury yields; futures: Yahoo Finance ZN=F closes.")
     print(
         "Assumptions: $1,000,000 face, 5% coupon, semiannual payments; "
         "hedge DV01 uses a 7-year 6% coupon proxy."
     )
+    print(f"\nSaved CSV results to {output_path}")
     print("\nFinal bond hedge results")
     print(
         results.to_string(  # type: ignore[bad-argument-type]

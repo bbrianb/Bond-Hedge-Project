@@ -1,4 +1,6 @@
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pandas as pd
@@ -9,6 +11,7 @@ from bond_hedge.bond_hedge import (
     bond_price,
     get_futures_prices,
     run_simulation,
+    save_results_csv,
 )
 
 
@@ -90,6 +93,22 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(list(results["cash_flow"]), [0, 50_000, 50_000, 50_000, 1_050_000])
         self.assertNotIn("coupon_cash", results.columns)
         self.assertNotIn("principal_return", results.columns)
+
+    def test_simulation_results_are_saved_as_unformatted_csv(self):
+        results = run_simulation(self.market_data)
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "results.csv"
+            saved_path = save_results_csv(results, output_path)
+            saved_results = pd.read_csv(saved_path)
+
+        self.assertEqual(list(saved_results.columns), list(results.columns))
+        self.assertEqual(saved_results.loc[0, "date"], "2022-01-03")
+        self.assertEqual(saved_results.loc[1, "cash_flow"], 50_000)
+        self.assertEqual(
+            saved_results.loc[1, "period_futures_pnl"],
+            results.iloc[1]["period_futures_pnl"],
+        )
 
 
 if __name__ == "__main__":
