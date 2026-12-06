@@ -130,11 +130,6 @@ def bond_dv01(
     return (price_down - price_up) / 2
 
 
-def estimate_futures_dv01(yield_percent: float) -> float:
-    """Estimate one-contract DV01 with a 7-year, 6% coupon Treasury proxy."""
-    return bond_dv01(FUTURES_NOTIONAL, 0.06, 7, yield_percent)
-
-
 def annual_observations(market_data: pd.DataFrame) -> pd.DataFrame:
     """Select the last joint market observation on or before each anniversary."""
     if market_data.empty:
