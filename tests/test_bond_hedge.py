@@ -96,6 +96,22 @@ class SimulationTests(unittest.TestCase):
         self.assertNotIn("coupon_cash", results.columns)
         self.assertNotIn("principal_return", results.columns)
 
+    def test_bond_value_plus_cash_column_follows_cash_flow(self):
+        results = run_simulation(self.market_data)
+        cash_flow_index = results.columns.get_loc("cash_flow")
+
+        self.assertEqual(
+            results.columns[cash_flow_index + 1], "bond_value_plus_cash"
+        )
+        self.assertEqual(
+            results.columns[cash_flow_index + 2], "period_futures_pnl"
+        )
+        for actual, expected in zip(
+            results["bond_value_plus_cash"],
+            [1_000_000, 1_050_000, 1_100_000, 1_150_000, 1_200_000],
+        ):
+            self.assertAlmostEqual(actual, expected)
+
     def test_simulation_results_are_saved_as_unformatted_csv(self):
         results = run_simulation(self.market_data)
 

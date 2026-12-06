@@ -177,10 +177,11 @@ def run_simulation(market_data: pd.DataFrame) -> pd.DataFrame:
             FACE_VALUE if year == HOLDING_YEARS else 0.0
         )
         bond_cash += cash_flow
+        bond_value_plus_cash = current_bond_value + bond_cash
         # Set the short futures position to the nearest whole-contract hedge for the bond’s DV01.
         contracts_after = round(current_bond_dv01 / futures_dv01)
 
-        unhedged_pnl = current_bond_value + bond_cash - initial_bond_value
+        unhedged_pnl = bond_value_plus_cash - initial_bond_value
         hedged_pnl = unhedged_pnl + futures_cumulative_pnl
         rows.append(
             {
@@ -194,6 +195,7 @@ def run_simulation(market_data: pd.DataFrame) -> pd.DataFrame:
                 "contracts_before": contracts_before,
                 "contracts_after": contracts_after,
                 "cash_flow": cash_flow,
+                "bond_value_plus_cash": bond_value_plus_cash,
                 "period_futures_pnl": futures_pnl,
                 "unhedged_pnl": unhedged_pnl,
                 "hedged_pnl": hedged_pnl,
@@ -272,6 +274,7 @@ def main() -> None:
                 "futures_price": "{:.4f}".format,
                 "estimated_futures_dv01": "${:,.2f}".format,
                 "cash_flow": "${:,.0f}".format,
+                "bond_value_plus_cash": "${:,.0f}".format,
                 "period_futures_pnl": "${:,.0f}".format,
                 "unhedged_pnl": "${:,.0f}".format,
                 "hedged_pnl": "${:,.0f}".format,
