@@ -27,39 +27,25 @@ TIMEOUT_SECONDS = 30
 
 def get_futures_prices() -> pd.Series:
     """Fetch daily closes for Yahoo Finance's continuous 10-year note future."""
-    try:
-        response = requests.get(
-            f"{YAHOO_CHART_URL}/{quote(FUTURES_TICKER, safe='')}",
-            params={"range": "5y", "interval": "1d"},
-            headers={
-                "Accept": "application/json",
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-            },
-            timeout=TIMEOUT_SECONDS,
-        )
-        response.raise_for_status()
-        payload = response.json()
-    except requests.RequestException as exc:
-        raise RuntimeError(
-            f"Could not retrieve Yahoo Finance futures data ({type(exc).__name__}, "
-        ) from None
-    except ValueError:
-        raise RuntimeError("Yahoo Finance returned an invalid response.") from None
+    response = requests.get(
+        f"{YAHOO_CHART_URL}/{quote(FUTURES_TICKER, safe='')}",
+        params={"range": "5y", "interval": "1d"},
+        headers={
+            "Accept": "application/json",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        },
+        timeout=TIMEOUT_SECONDS,
+    )
+    response.raise_for_status()
+    payload = response.json()
 
     chart = payload.get("chart", {})
-    if chart.get("error"):
-        description = chart["error"].get("description", "unknown error")
-        raise RuntimeError(f"Yahoo Finance error: {description}")
     results = chart.get("result") or []
-    if not results:
-        raise RuntimeError(f"Yahoo Finance returned no data for {FUTURES_TICKER}.")
 
     result = results[0]
     timestamps = result.get("timestamp", [])
     quote_data = result.get("indicators", {}).get("quote", [{}])[0]
     closes = quote_data.get("close", [])
-    if not timestamps or len(timestamps) != len(closes):
-        raise RuntimeError("Yahoo Finance returned incomplete futures price data.")
 
     dates = pd.to_datetime(timestamps, unit="s", utc=True).tz_localize(None).normalize()
     prices = pd.Series(closes, index=dates, name="futures_price", dtype="float64")
@@ -76,8 +62,6 @@ def load_market_data() -> pd.DataFrame:
     )
     market_data = pd.concat([yields, get_futures_prices()], axis=1)
     market_data = market_data.dropna().sort_index()
-    if market_data.empty:
-        raise RuntimeError("No overlapping Treasury yield and futures data was found.")
     print(market_data)
     return market_data
 
@@ -104,8 +88,6 @@ def bond_price(
         return 0.0
     periods = years_remaining * frequency
     periodic_yield = yield_percent / 100 / frequency
-    if periodic_yield <= -1:
-        raise ValueError("Yield produces a non-positive discount factor.")
     discount_factor = 1 + periodic_yield
     coupon_payment = face_value * coupon_rate / frequency
     return sum(
@@ -132,20 +114,14 @@ def bond_dv01(
 
 def annual_observations(market_data: pd.DataFrame) -> pd.DataFrame:
     """Select the last joint market observation on or before each anniversary."""
-    if market_data.empty:
-        raise ValueError("Market data is empty.")
     market_data = market_data.sort_index()
     latest_date = market_data.index.max()
     start_date = latest_date - pd.DateOffset(years=HOLDING_YEARS)
-    if market_data.index.min() > start_date:
-        raise ValueError("Not enough overlapping market data for a four-year example.")
 
     rows = []
     for year in range(HOLDING_YEARS + 1):
         target_date = start_date + pd.DateOffset(years=year)
         available = market_data.loc[market_data.index <= target_date]
-        if available.empty:  # type: ignore[unresolved-references]
-            raise ValueError("Not enough overlapping market data for a four-year example.")
         row = available.iloc[-1].to_dict()  # type: ignore[unresolved-references]
         row["date"] = available.index[-1]  # type: ignore[unresolved-references]
         row["year"] = year
