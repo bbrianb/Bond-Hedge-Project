@@ -164,14 +164,29 @@ class SimulationTests(unittest.TestCase):
             self.assertEqual(saved_path, output_path)
             self.assertTrue(saved_path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
 
-    def test_pnl_chart_uses_cumulative_pnl_for_each_observation(self):
+    def test_pnl_chart_uses_period_pnl_and_excludes_starting_baseline(self):
         results = run_simulation(self.market_data)
 
         pnl = pnl_by_period(results)
 
-        self.assertEqual(list(pnl.columns), ["date", "unhedged_pnl", "hedged_pnl"])
-        self.assertEqual(list(pnl["unhedged_pnl"]), list(results["unhedged_pnl"]))
-        self.assertEqual(list(pnl["hedged_pnl"]), list(results["hedged_pnl"]))
+        self.assertEqual(
+            list(pnl.columns),
+            ["date", "period_unhedged_pnl", "period_hedged_pnl"],
+        )
+        self.assertEqual(len(pnl), len(results) - 1)
+        self.assertEqual(list(pnl["date"]), list(results["date"].iloc[1:]))
+        self.assertEqual(
+            list(pnl["period_unhedged_pnl"]),
+            list(results["unhedged_pnl"].diff().iloc[1:]),
+        )
+        self.assertEqual(
+            list(pnl["period_hedged_pnl"]),
+            list(results["hedged_pnl"].diff().iloc[1:]),
+        )
+        self.assertEqual(
+            list(pnl["period_hedged_pnl"] - pnl["period_unhedged_pnl"]),
+            list(results["period_futures_pnl"].iloc[1:]),
+        )
 
         with tempfile.TemporaryDirectory() as temp_dir:
             output_path = Path(temp_dir) / "bond_hedge_pnl_by_period.png"

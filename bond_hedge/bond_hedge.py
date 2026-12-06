@@ -251,38 +251,57 @@ def save_portfolio_value_plot(
 
 
 def pnl_by_period(results: pd.DataFrame) -> pd.DataFrame:
-    """Return cumulative hedged and unhedged P&L at each observation."""
-    return results[["date", "unhedged_pnl", "hedged_pnl"]].copy()
+    """Return hedged and unhedged P&L changes for each period."""
+    return pd.DataFrame(
+        {
+            "date": results["date"].iloc[1:].reset_index(drop=True),
+            "period_unhedged_pnl": results["unhedged_pnl"]
+            .diff()
+            .iloc[1:]
+            .reset_index(drop=True),
+            "period_hedged_pnl": results["hedged_pnl"]
+            .diff()
+            .iloc[1:]
+            .reset_index(drop=True),
+        }
+    )
 
 
 def save_pnl_by_period_plot(
     results: pd.DataFrame, output_path: Path | None = None
 ) -> Path:
-    """Save a grouped bar chart comparing cumulative P&L by observation."""
+    """Save a grouped bar chart comparing P&L for each period."""
     if output_path is None:
         output_path = Path(__file__).with_name("bond_hedge_pnl_by_period.png")
     pnl = pnl_by_period(results)
     positions = range(len(pnl))
     bar_width = 0.4
-    years = pd.to_datetime(pnl["date"]).dt.strftime("%Y")
+    end_years = pd.to_datetime(pnl["date"]).dt.strftime("%Y")
+    start_years = (
+        pd.to_datetime(results["date"])
+        .iloc[:-1]
+        .dt.strftime("%Y")
+        .reset_index(drop=True)
+    )
+    periods = [f"{start}–{end}" for start, end in zip(start_years, end_years)]
 
     figure, axis = plt.subplots(figsize=(10, 6))
     axis.bar(
         [position - bar_width / 2 for position in positions],
-        pnl["unhedged_pnl"],
+        pnl["period_unhedged_pnl"],
         bar_width,
         label="Unhedged",
     )
     axis.bar(
         [position + bar_width / 2 for position in positions],
-        pnl["hedged_pnl"],
+        pnl["period_hedged_pnl"],
         bar_width,
         label="Hedged",
     )
-    axis.set_title("Cumulative Bond P&L by Observation")
-    axis.set_xlabel("Year")
-    axis.set_ylabel("P&L")
-    axis.set_xticks(list(positions), years)
+    axis.set_title("Bond P&L by Period")
+    axis.set_xlabel("Period")
+    axis.set_ylabel("Period P&L")
+    axis.set_xticks(list(positions), periods)
     axis.yaxis.set_major_formatter(StrMethodFormatter("${x:,.0f}"))
     axis.axhline(0, color="black", linewidth=0.8)
     axis.set_axisbelow(True)
