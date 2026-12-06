@@ -1,0 +1,86 @@
+import unittest
+from unittest.mock import Mock, patch
+
+import pandas as pd
+
+from bond_hedge.bond_hedge import (
+    annual_observations,
+    bond_dv01,
+    bond_price,
+    get_futures_prices,
+    run_simulation,
+)
+
+
+class BondPricingTests(unittest.TestCase):
+    def test_coupon_bond_is_at_par_when_coupon_matches_yield(self):
+        self.assertAlmostEqual(bond_price(1_000_000, 0.05, 4, 5.0), 1_000_000)
+
+    def test_dv01_is_positive_and_price_falls_when_yield_rises(self):
+        base_price = bond_price(1_000_000, 0.05, 4, 5.0)
+        higher_yield_price = bond_price(1_000_000, 0.05, 4, 5.1)
+
+        self.assertGreater(bond_dv01(1_000_000, 0.05, 4, 5.0), 0)
+        self.assertLess(higher_yield_price, base_price)
+
+
+class MarketDataTests(unittest.TestCase):
+    @patch("bond_hedge.bond_hedge.requests.get")
+    def test_futures_prices_parse_to_market_local_dates(self, get):
+        timestamp = int(pd.Timestamp("2026-12-03", tz="UTC").timestamp())
+        response = Mock()
+        response.json.return_value = {
+            "chart": {
+                "result": [
+                    {
+                        "timestamp": [timestamp],
+                        "indicators": {"quote": [{"close": [110.25]}]},
+                    }
+                ]
+            }
+        }
+        get.return_value = response
+
+        prices = get_futures_prices()
+
+        self.assertEqual(prices.index, pd.DatetimeIndex(["2026-12-03"]))
+        self.assertEqual(prices.iloc[0], 110.25)
+        self.assertEqual(get.call_args.kwargs["params"], {"range": "5y", "interval": "1d"})
+
+
+class SimulationTests(unittest.TestCase):
+    def setUp(self):
+        dates = pd.to_datetime(
+            ["2022-01-03", "2023-01-03", "2024-01-03", "2025-01-03", "2026-01-03"]
+        )
+        self.market_data = pd.DataFrame(
+            {
+                "DGS1": [5.0] * 5,
+                "DGS2": [5.0] * 5,
+                "DGS3": [5.0] * 5,
+                "DGS5": [5.0] * 5,
+                "DGS7": [5.0] * 5,
+                "futures_price": [110.0, 109.0, 108.0, 109.0, 108.0],
+            },
+            index=dates,
+        )
+
+    def test_annual_observations_choose_anniversary_data(self):
+        observations = annual_observations(self.market_data)
+
+        self.assertEqual(list(observations.index), [0, 1, 2, 3, 4])
+        self.assertEqual(observations.iloc[0]["date"], pd.Timestamp("2022-01-03"))
+        self.assertEqual(observations.iloc[-1]["date"], pd.Timestamp("2026-01-03"))
+
+    def test_simulation_uses_real_price_changes_for_futures_pnl(self):
+        results = run_simulation(self.market_data)
+
+        self.assertEqual(len(results), 5)
+        self.assertAlmostEqual(results.iloc[0]["bond_value"], 1_000_000)
+        self.assertEqual(results.iloc[-1]["bond_value"], 0)
+        self.assertEqual(results.iloc[1]["futures_pnl"], results.iloc[1]["contracts_held"] * 1_000)
+        self.assertAlmostEqual(results.iloc[-1]["unhedged_pnl"], 200_000)
+
+
+if __name__ == "__main__":
+    unittest.main()
