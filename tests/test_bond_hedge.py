@@ -10,8 +10,10 @@ from bond_hedge.bond_hedge import (
     bond_dv01,
     bond_price,
     get_futures_prices,
+    portfolio_values,
     run_simulation,
     save_results_csv,
+    save_portfolio_value_plot,
 )
 
 
@@ -109,6 +111,30 @@ class SimulationTests(unittest.TestCase):
             saved_results.loc[1, "period_futures_pnl"],
             results.iloc[1]["period_futures_pnl"],
         )
+
+    def test_portfolio_values_include_cash_flows_and_futures_pnl(self):
+        results = run_simulation(self.market_data)
+
+        values = portfolio_values(results)
+
+        self.assertAlmostEqual(values.iloc[0]["unhedged_value"], 1_000_000)
+        self.assertAlmostEqual(
+            values.iloc[-1]["unhedged_value"], 1_200_000
+        )
+        self.assertEqual(
+            list(values["hedged_value"] - values["unhedged_value"]),
+            list(results["hedged_pnl"] - results["unhedged_pnl"]),
+        )
+
+    def test_portfolio_value_chart_is_saved_as_png(self):
+        results = run_simulation(self.market_data)
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "bond_hedge_value.png"
+            saved_path = save_portfolio_value_plot(results, output_path)
+
+            self.assertEqual(saved_path, output_path)
+            self.assertTrue(saved_path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
 
 
 if __name__ == "__main__":

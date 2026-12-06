@@ -2,8 +2,10 @@ import sys
 from pathlib import Path
 from urllib.parse import quote
 
+import matplotlib.pyplot as plt
 import pandas as pd
 import requests
+from matplotlib.ticker import StrMethodFormatter
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -210,9 +212,46 @@ def save_results_csv(results: pd.DataFrame, output_path: Path | None = None) -> 
     return output_path
 
 
+def portfolio_values(results: pd.DataFrame) -> pd.DataFrame:
+    """Calculate total portfolio value for hedged and unhedged positions."""
+    initial_bond_value = results.iloc[0]["bond_value"]
+    return pd.DataFrame(
+        {
+            "date": results["date"],
+            "unhedged_value": initial_bond_value + results["unhedged_pnl"],
+            "hedged_value": initial_bond_value + results["hedged_pnl"],
+        }
+    )
+
+
+def save_portfolio_value_plot(
+    results: pd.DataFrame, output_path: Path | None = None
+) -> Path:
+    """Save a chart comparing the hedged and unhedged portfolio values."""
+    if output_path is None:
+        output_path = Path(__file__).with_name("bond_hedge_value.png")
+    values = portfolio_values(results)
+
+    figure, axis = plt.subplots(figsize=(10, 6))
+    axis.plot(values["date"], values["unhedged_value"], marker="o", label="Unhedged")
+    axis.plot(values["date"], values["hedged_value"], marker="o", label="Hedged")
+    axis.set_title("Bond Portfolio Value: Hedged vs. Unhedged")
+    axis.set_xlabel("Date")
+    axis.set_ylabel("Portfolio value")
+    axis.yaxis.set_major_formatter(StrMethodFormatter("${x:,.0f}"))
+    axis.grid(True, alpha=0.3)
+    axis.legend()
+    figure.autofmt_xdate()
+    figure.tight_layout()
+    figure.savefig(output_path, dpi=150)
+    plt.close(figure)
+    return output_path
+
+
 def main() -> None:
     results = run_simulation(load_market_data())
     output_path = save_results_csv(results)
+    plot_path = save_portfolio_value_plot(results)
     print("\nFour-year fixed-coupon Treasury bond with a futures hedge")
     print("Rates: FRED constant-maturity Treasury yields; futures: Yahoo Finance ZN=F closes.")
     print(
@@ -220,6 +259,7 @@ def main() -> None:
         "hedge DV01 uses a 7-year 6% coupon proxy."
     )
     print(f"\nSaved CSV results to {output_path}")
+    print(f"Saved portfolio value chart to {plot_path}")
     print("\nFinal bond hedge results")
     print(
         results.to_string(  # type: ignore[bad-argument-type]
