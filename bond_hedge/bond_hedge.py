@@ -81,19 +81,14 @@ def load_market_data() -> pd.DataFrame:
     return market_data
 
 
-def interpolate_treasury_yield(
-    row: Mapping[Hashable, Any], years_remaining: int
-) -> float:
-    """Linearly interpolate the FRED constant-maturity yields, quoted in percent."""
-    if not 1 <= years_remaining <= 7:
-        raise ValueError("Remaining maturity must be between 1 and 7 years.")
+def interpolate_treasury_yield(row: Mapping[Hashable, Any], years_remaining: int) -> float:
     for lower, upper in zip(TREASURY_TENORS, TREASURY_TENORS[1:]):
         if lower <= years_remaining <= upper:
             lower_yield = float(row[f"DGS{lower}"])
             upper_yield = float(row[f"DGS{upper}"])
             weight = (years_remaining - lower) / (upper - lower)
             return lower_yield + weight * (upper_yield - lower_yield)
-    raise ValueError(f"No Treasury yield interpolation for {years_remaining} years.")
+    raise ValueError()
 
 
 def bond_price(
@@ -153,10 +148,10 @@ def annual_observations(market_data: pd.DataFrame) -> pd.DataFrame:
     for year in range(HOLDING_YEARS + 1):
         target_date = start_date + pd.DateOffset(years=year)
         available = market_data.loc[market_data.index <= target_date]
-        if available.empty:
+        if available.empty:  # type: ignore[unresolved-references]
             raise ValueError("Not enough overlapping market data for a four-year example.")
-        row = available.iloc[-1].to_dict()
-        row["date"] = available.index[-1]
+        row = available.iloc[-1].to_dict()  # type: ignore[unresolved-references]
+        row["date"] = available.index[-1]  # type: ignore[unresolved-references]
         row["year"] = year
         rows.append(row)
     return pd.DataFrame(rows).set_index("year")
@@ -208,6 +203,7 @@ def run_simulation(market_data: pd.DataFrame) -> pd.DataFrame:
         coupon_cash = FACE_VALUE * COUPON_RATE if year else 0.0
         principal_return = FACE_VALUE if year == HOLDING_YEARS else 0.0
         bond_cash += coupon_cash + principal_return
+        # Set the short futures position to the nearest whole-contract hedge for the bond’s DV01.
         target_contracts = round(current_bond_dv01 / futures_dv01)
         contracts_short = target_contracts
 
@@ -248,6 +244,28 @@ def main() -> None:
         "ZN=F is a continuous front-month series; CTD/conversion factors, "
         "transaction costs, financing, and roll execution are not modeled."
     )
+    print("\nZN=F futures details")
+    print(
+        results[
+            [
+                "date",
+                "futures_price",
+                "estimated_futures_dv01",
+                "contracts_held",
+                "contracts_short_after_rebalance",
+                "futures_pnl",
+            ]
+        ].to_string(  # type: ignore[bad-argument-type]
+            index=False,
+            formatters={
+                "date": lambda value: value.strftime("%Y-%m-%d"),
+                "futures_price": "{:.4f}".format,
+                "estimated_futures_dv01": "${:,.2f}".format,
+                "futures_pnl": "${:,.0f}".format,
+            },
+        )
+    )
+    print("\nFinal bond hedge results")
     print(
         results.to_string(
             index=False,
