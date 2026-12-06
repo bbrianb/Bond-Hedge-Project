@@ -190,7 +190,7 @@ def run_simulation(market_data: pd.DataFrame) -> pd.DataFrame:
             initial_bond_value = current_bond_value
 
         futures_price = float(observation["futures_price"])
-        futures_dv01 = estimate_futures_dv01(float(observation["DGS7"]))
+        futures_dv01 = bond_dv01(FUTURES_NOTIONAL, 0.06, 7, float(observation["DGS7"]))
         contracts_before = contracts_after
         # P&L = -contracts_before × price change × $1,000 per point ($100,000 face value ÷ 100).
         futures_pnl = (
@@ -235,37 +235,15 @@ def run_simulation(market_data: pd.DataFrame) -> pd.DataFrame:
 
 def main() -> None:
     results = run_simulation(load_market_data())
-    print()
-    print("Four-year fixed-coupon Treasury bond with a futures hedge")
+    print("\nFour-year fixed-coupon Treasury bond with a futures hedge")
     print("Rates: FRED constant-maturity Treasury yields; futures: Yahoo Finance ZN=F closes.")
     print(
         "Assumptions: $1,000,000 face, 5% coupon, semiannual payments; "
         "hedge DV01 uses a 7-year 6% coupon proxy."
     )
-    print("\nZN=F futures details")
-    print(
-        results[
-            [
-                "date",
-                "futures_price",
-                "futures_dv01",
-                "contracts_before",
-                "contracts_after",
-                "period_futures_pnl",
-            ]
-        ].to_string(  # type: ignore[bad-argument-type]
-            index=False,
-            formatters={
-                "date": lambda value: value.strftime("%Y-%m-%d"),
-                "futures_price": "{:.4f}".format,
-                "futures_dv01": "${:,.2f}".format,
-                "period_futures_pnl": "${:,.0f}".format,
-            },
-        )
-    )
     print("\nFinal bond hedge results")
     print(
-        results.to_string(
+        results.to_string(  # type: ignore[bad-argument-type]
             index=False,
             formatters={
                 "date": lambda value: value.strftime("%Y-%m-%d"),
