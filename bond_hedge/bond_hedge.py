@@ -15,6 +15,7 @@ from fred.fred_api import get_series
 FRED_SERIES = ("DGS1", "DGS2", "DGS3", "DGS5", "DGS7")
 TREASURY_TENORS = (1, 2, 3, 5, 7)
 HOLDING_YEARS = 4
+SIMULATION_AS_OF_DATE = pd.Timestamp("2026-03-16")
 FACE_VALUE = 1_000_000
 COUPON_RATE = 0.05
 ANNUAL_PAYMENTS = 2
@@ -115,8 +116,7 @@ def bond_dv01(
 def annual_observations(market_data: pd.DataFrame) -> pd.DataFrame:
     """Select the last joint market observation on or before each anniversary."""
     market_data = market_data.sort_index()
-    latest_date = market_data.index.max()
-    start_date = latest_date - pd.DateOffset(years=HOLDING_YEARS)
+    start_date = SIMULATION_AS_OF_DATE - pd.DateOffset(years=HOLDING_YEARS)
 
     rows = []
     for year in range(HOLDING_YEARS + 1):
@@ -250,10 +250,89 @@ def save_portfolio_value_plot(
     return output_path
 
 
+def pnl_by_period(results: pd.DataFrame) -> pd.DataFrame:
+    """Return cumulative hedged and unhedged P&L at each observation."""
+    return results[["date", "unhedged_pnl", "hedged_pnl"]].copy()
+
+
+def save_pnl_by_period_plot(
+    results: pd.DataFrame, output_path: Path | None = None
+) -> Path:
+    """Save a grouped bar chart comparing cumulative P&L by observation."""
+    if output_path is None:
+        output_path = Path(__file__).with_name("bond_hedge_pnl_by_period.png")
+    pnl = pnl_by_period(results)
+    positions = range(len(pnl))
+    bar_width = 0.4
+    years = pd.to_datetime(pnl["date"]).dt.strftime("%Y")
+
+    figure, axis = plt.subplots(figsize=(10, 6))
+    axis.bar(
+        [position - bar_width / 2 for position in positions],
+        pnl["unhedged_pnl"],
+        bar_width,
+        label="Unhedged",
+    )
+    axis.bar(
+        [position + bar_width / 2 for position in positions],
+        pnl["hedged_pnl"],
+        bar_width,
+        label="Hedged",
+    )
+    axis.set_title("Cumulative Bond P&L by Observation")
+    axis.set_xlabel("Year")
+    axis.set_ylabel("P&L")
+    axis.set_xticks(list(positions), years)
+    axis.yaxis.set_major_formatter(StrMethodFormatter("${x:,.0f}"))
+    axis.axhline(0, color="black", linewidth=0.8)
+    axis.set_axisbelow(True)
+    axis.grid(axis="y", alpha=0.3)
+    axis.legend()
+    figure.tight_layout()
+    figure.savefig(output_path, dpi=150)
+    plt.close(figure)
+    return output_path
+
+
+def treasury_yield_history(market_data: pd.DataFrame) -> pd.DataFrame:
+    """Return daily Treasury yields over the bond-hedge simulation window."""
+    start_date = SIMULATION_AS_OF_DATE - pd.DateOffset(years=HOLDING_YEARS)
+    return market_data.loc[
+        (market_data.index >= start_date) & (market_data.index <= SIMULATION_AS_OF_DATE),
+        FRED_SERIES,
+    ].sort_index()
+
+
+def save_treasury_yield_plot(
+    market_data: pd.DataFrame, output_path: Path | None = None
+) -> Path:
+    """Save a chart of daily Treasury yields during the simulation window."""
+    if output_path is None:
+        output_path = Path(__file__).with_name("treasury_yields.png")
+    yields = treasury_yield_history(market_data)
+
+    figure, axis = plt.subplots(figsize=(10, 6))
+    for series_id, tenor in zip(FRED_SERIES, TREASURY_TENORS):
+        axis.plot(yields.index, yields[series_id], label=f"{tenor}-year")
+    axis.set_title("U.S. Treasury Yields During the Bond-Hedge Window")
+    axis.set_xlabel("Date")
+    axis.set_ylabel("Yield (%)")
+    axis.grid(True, alpha=0.3)
+    axis.legend(title="Constant maturity")
+    figure.autofmt_xdate()
+    figure.tight_layout()
+    figure.savefig(output_path, dpi=150)
+    plt.close(figure)
+    return output_path
+
+
 def main() -> None:
-    results = run_simulation(load_market_data())
+    market_data = load_market_data()
+    results = run_simulation(market_data)
     output_path = save_results_csv(results)
     plot_path = save_portfolio_value_plot(results)
+    pnl_plot_path = save_pnl_by_period_plot(results)
+    yield_plot_path = save_treasury_yield_plot(market_data)
     print("\nFour-year fixed-coupon Treasury bond with a futures hedge")
     print("Rates: FRED constant-maturity Treasury yields; futures: Yahoo Finance ZN=F closes.")
     print(
@@ -262,6 +341,8 @@ def main() -> None:
     )
     print(f"\nSaved CSV results to {output_path}")
     print(f"Saved portfolio value chart to {plot_path}")
+    print(f"Saved P&L chart to {pnl_plot_path}")
+    print(f"Saved Treasury yield chart to {yield_plot_path}")
     print("\nFinal bond hedge results")
     print(
         results.to_string(  # type: ignore[bad-argument-type]

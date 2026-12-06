@@ -10,10 +10,14 @@ from bond_hedge.bond_hedge import (
     bond_dv01,
     bond_price,
     get_futures_prices,
+    pnl_by_period,
     portfolio_values,
     run_simulation,
     save_results_csv,
+    save_pnl_by_period_plot,
     save_portfolio_value_plot,
+    save_treasury_yield_plot,
+    treasury_yield_history,
 )
 
 
@@ -75,6 +79,14 @@ class SimulationTests(unittest.TestCase):
 
         self.assertEqual(list(observations.index), [0, 1, 2, 3, 4])
         self.assertEqual(observations.iloc[0]["date"], pd.Timestamp("2022-01-03"))
+        self.assertEqual(observations.iloc[-1]["date"], pd.Timestamp("2026-01-03"))
+
+    def test_annual_observations_use_march_2026_as_reference_date(self):
+        market_data = self.market_data.copy()
+        market_data.loc[pd.Timestamp("2026-12-03")] = market_data.iloc[-1]
+
+        observations = annual_observations(market_data)
+
         self.assertEqual(observations.iloc[-1]["date"], pd.Timestamp("2026-01-03"))
 
     def test_simulation_uses_real_price_changes_for_futures_pnl(self):
@@ -148,6 +160,45 @@ class SimulationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             output_path = Path(temp_dir) / "bond_hedge_value.png"
             saved_path = save_portfolio_value_plot(results, output_path)
+
+            self.assertEqual(saved_path, output_path)
+            self.assertTrue(saved_path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
+
+    def test_pnl_chart_uses_cumulative_pnl_for_each_observation(self):
+        results = run_simulation(self.market_data)
+
+        pnl = pnl_by_period(results)
+
+        self.assertEqual(list(pnl.columns), ["date", "unhedged_pnl", "hedged_pnl"])
+        self.assertEqual(list(pnl["unhedged_pnl"]), list(results["unhedged_pnl"]))
+        self.assertEqual(list(pnl["hedged_pnl"]), list(results["hedged_pnl"]))
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "bond_hedge_pnl_by_period.png"
+            saved_path = save_pnl_by_period_plot(results, output_path)
+
+            self.assertEqual(saved_path, output_path)
+            self.assertTrue(saved_path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
+
+    def test_treasury_yield_history_is_limited_to_simulation_window(self):
+        market_data = self.market_data.copy()
+        market_data.loc[pd.Timestamp("2022-03-16")] = market_data.iloc[0]
+        market_data.loc[pd.Timestamp("2026-03-16")] = market_data.iloc[-1]
+        market_data.loc[pd.Timestamp("2026-03-17")] = market_data.iloc[-1]
+
+        history = treasury_yield_history(market_data)
+
+        self.assertEqual(
+            list(history.columns), ["DGS1", "DGS2", "DGS3", "DGS5", "DGS7"]
+        )
+        self.assertEqual(history.index[0], pd.Timestamp("2022-03-16"))
+        self.assertEqual(history.index[-1], pd.Timestamp("2026-03-16"))
+        self.assertNotIn(pd.Timestamp("2026-03-17"), history.index)
+
+    def test_treasury_yield_chart_is_saved_as_png(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "treasury_yields.png"
+            saved_path = save_treasury_yield_plot(self.market_data, output_path)
 
             self.assertEqual(saved_path, output_path)
             self.assertTrue(saved_path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
