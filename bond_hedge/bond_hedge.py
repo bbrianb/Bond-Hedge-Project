@@ -1,7 +1,5 @@
 import sys
-from collections.abc import Hashable, Mapping
 from pathlib import Path
-from typing import Any
 from urllib.parse import quote
 
 import pandas as pd
@@ -66,7 +64,7 @@ def load_market_data() -> pd.DataFrame:
     return market_data
 
 
-def interpolate_treasury_yield(row: Mapping[Hashable, Any], years_remaining: int) -> float:
+def interpolate_treasury_yield(row, years_remaining: int) -> float:
     for lower, upper in zip(TREASURY_TENORS, TREASURY_TENORS[1:]):
         if lower <= years_remaining <= upper:
             lower_yield = float(row[f"DGS{lower}"])
