@@ -6,7 +6,7 @@ from xml.etree import ElementTree as ET
 
 import pandas as pd
 
-from fred.fred_api import FredError, get_latest
+from fred.fred_api import FredError, get_latest, get_series, get_series_info
 
 
 class GetLatestTests(unittest.TestCase):
@@ -55,6 +55,54 @@ class GetLatestTests(unittest.TestCase):
         pd.testing.assert_series_equal(result, expected)
         self.assertEqual(get.call_args.kwargs["params"]["api_key"], "test-key")
         self.assertEqual(get.call_args.kwargs["params"]["limit"], 2)
+
+
+class SeriesTests(unittest.TestCase):
+    @patch.dict(os.environ, {"FRED_API_KEY": "test-key"})
+    @patch("fred.fred_api.requests.get")
+    def test_get_series_returns_date_indexed_values_and_applies_date_range(self, get):
+        response = Mock()
+        response.json.return_value = {
+            "observations": [
+                {"date": "2026-01-02", "value": "4.2"},
+                {"date": "2026-01-01", "value": "4.1"},
+            ]
+        }
+        get.return_value = response
+
+        result = get_series("DGS10", start="2026-01-01", end="2026-01-02")
+
+        expected = pd.Series(
+            [4.1, 4.2],
+            index=pd.DatetimeIndex(["2026-01-01", "2026-01-02"], name="date"),
+            name="DGS10",
+        )
+        pd.testing.assert_series_equal(result, expected)
+        self.assertTrue(get.call_args.args[0].endswith("/series/observations"))
+        self.assertEqual(get.call_args.kwargs["params"]["observation_start"], "2026-01-01")
+        self.assertEqual(get.call_args.kwargs["params"]["observation_end"], "2026-01-02")
+
+    @patch.dict(os.environ, {"FRED_API_KEY": "test-key"})
+    @patch("fred.fred_api.requests.get")
+    def test_get_series_info_returns_metadata(self, get):
+        response = Mock()
+        metadata = {"id": "DGS10", "title": "10-Year Treasury"}
+        response.json.return_value = {"seriess": [metadata]}
+        get.return_value = response
+
+        self.assertEqual(get_series_info("DGS10"), metadata)
+        self.assertTrue(get.call_args.args[0].endswith("/series"))
+        self.assertEqual(get.call_args.kwargs["params"]["series_id"], "DGS10")
+
+    @patch.dict(os.environ, {"FRED_API_KEY": "test-key"})
+    @patch("fred.fred_api.requests.get")
+    def test_get_series_info_rejects_unknown_series(self, get):
+        response = Mock()
+        response.json.return_value = {"seriess": []}
+        get.return_value = response
+
+        with self.assertRaisesRegex(FredError, "no series with ID UNKNOWN"):
+            get_series_info("UNKNOWN")
 
     def test_project_and_run_configuration_use_the_same_python_sdk(self):
         project_root = Path(__file__).resolve().parents[1]
