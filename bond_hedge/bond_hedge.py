@@ -161,7 +161,7 @@ def run_simulation(market_data: pd.DataFrame) -> pd.DataFrame:
             initial_bond_value = current_bond_value
 
         futures_price = float(observation["futures_price"])
-        futures_dv01 = bond_dv01(FUTURES_NOTIONAL, 0.06, 7, float(observation["DGS7"]))
+        futures_dv01 = bond_dv01(FUTURES_NOTIONAL, 0.06, 5, float(observation["DGS5"]))
         contracts_before = contracts_after
         # P&L = -contracts_before × price change × $1,000 per point ($100,000 face value ÷ 100).
         futures_pnl = (
@@ -194,6 +194,7 @@ def run_simulation(market_data: pd.DataFrame) -> pd.DataFrame:
                 "futures_dv01": futures_dv01,
                 "contracts_before": contracts_before,
                 "contracts_after": contracts_after,
+                "date2": observation["date"],
                 "cash_flow": cash_flow,
                 "bond_value_plus_cash": bond_value_plus_cash,
                 "period_futures_pnl": futures_pnl,
@@ -368,6 +369,7 @@ def main() -> None:
             index=False,
             formatters={
                 "date": lambda value: value.strftime("%Y-%m-%d"),
+                "date2": lambda value: value.strftime("%Y-%m-%d"),
                 "treasury_yield": "{:.2f}%".format,
                 "bond_value": "${:,.0f}".format,
                 "bond_dv01": "${:,.2f}".format,

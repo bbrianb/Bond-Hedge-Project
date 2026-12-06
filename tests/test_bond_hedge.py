@@ -108,6 +108,15 @@ class SimulationTests(unittest.TestCase):
         self.assertNotIn("coupon_cash", results.columns)
         self.assertNotIn("principal_return", results.columns)
 
+    def test_contracts_after_date_follows_contracts_after(self):
+        results = run_simulation(self.market_data)
+        contracts_after_index = results.columns.get_loc("contracts_after")
+
+        self.assertEqual(
+            results.columns[contracts_after_index + 1], "contracts_after_date"
+        )
+        self.assertEqual(list(results["contracts_after_date"]), list(results["date"]))
+
     def test_bond_value_plus_cash_column_follows_cash_flow(self):
         results = run_simulation(self.market_data)
         cash_flow_index = results.columns.get_loc("cash_flow")
