@@ -78,8 +78,18 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(len(results), 5)
         self.assertAlmostEqual(results.iloc[0]["bond_value"], 1_000_000)
         self.assertEqual(results.iloc[-1]["bond_value"], 0)
-        self.assertEqual(results.iloc[1]["futures_pnl"], results.iloc[1]["contracts_held"] * 1_000)
+        self.assertEqual(
+            results.iloc[1]["period_futures_pnl"],
+            results.iloc[1]["contracts_before"] * 1_000,
+        )
         self.assertAlmostEqual(results.iloc[-1]["unhedged_pnl"], 200_000)
+
+    def test_cash_flow_combines_coupon_and_principal(self):
+        results = run_simulation(self.market_data)
+
+        self.assertEqual(list(results["cash_flow"]), [0, 50_000, 50_000, 50_000, 1_050_000])
+        self.assertNotIn("coupon_cash", results.columns)
+        self.assertNotIn("principal_return", results.columns)
 
 
 if __name__ == "__main__":

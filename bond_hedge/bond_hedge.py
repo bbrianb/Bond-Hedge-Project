@@ -78,6 +78,7 @@ def load_market_data() -> pd.DataFrame:
     market_data = market_data.dropna().sort_index()
     if market_data.empty:
         raise RuntimeError("No overlapping Treasury yield and futures data was found.")
+    print(market_data)
     return market_data
 
 
@@ -163,7 +164,7 @@ def run_simulation(market_data: pd.DataFrame) -> pd.DataFrame:
     rows = []
     bond_cash = 0.0
     futures_cumulative_pnl = 0.0
-    contracts_short = 0
+    contracts_after = 0
     previous_futures_price = None
     initial_bond_value = None
 
@@ -190,9 +191,10 @@ def run_simulation(market_data: pd.DataFrame) -> pd.DataFrame:
 
         futures_price = float(observation["futures_price"])
         futures_dv01 = estimate_futures_dv01(float(observation["DGS7"]))
-        contracts_held = contracts_short
+        contracts_before = contracts_after
+        # P&L = -contracts_before × price change × $1,000 per point ($100,000 face value ÷ 100).
         futures_pnl = (
-            -contracts_held
+            -contracts_before
             * (futures_price - previous_futures_price)
             * FUTURES_POINT_VALUE
             if previous_futures_price is not None
@@ -200,12 +202,12 @@ def run_simulation(market_data: pd.DataFrame) -> pd.DataFrame:
         )
         futures_cumulative_pnl += futures_pnl
 
-        coupon_cash = FACE_VALUE * COUPON_RATE if year else 0.0
-        principal_return = FACE_VALUE if year == HOLDING_YEARS else 0.0
-        bond_cash += coupon_cash + principal_return
+        cash_flow = (FACE_VALUE * COUPON_RATE if year else 0.0) + (
+            FACE_VALUE if year == HOLDING_YEARS else 0.0
+        )
+        bond_cash += cash_flow
         # Set the short futures position to the nearest whole-contract hedge for the bond’s DV01.
-        target_contracts = round(current_bond_dv01 / futures_dv01)
-        contracts_short = target_contracts
+        contracts_after = round(current_bond_dv01 / futures_dv01)
 
         unhedged_pnl = current_bond_value + bond_cash - initial_bond_value
         hedged_pnl = unhedged_pnl + futures_cumulative_pnl
@@ -217,12 +219,11 @@ def run_simulation(market_data: pd.DataFrame) -> pd.DataFrame:
                 "bond_value": current_bond_value,
                 "bond_dv01": current_bond_dv01,
                 "futures_price": futures_price,
-                "estimated_futures_dv01": futures_dv01,
-                "contracts_held": contracts_held,
-                "contracts_short_after_rebalance": contracts_short,
-                "coupon_cash": coupon_cash,
-                "principal_return": principal_return,
-                "futures_pnl": futures_pnl,
+                "futures_dv01": futures_dv01,
+                "contracts_before": contracts_before,
+                "contracts_after": contracts_after,
+                "cash_flow": cash_flow,
+                "period_futures_pnl": futures_pnl,
                 "unhedged_pnl": unhedged_pnl,
                 "hedged_pnl": hedged_pnl,
             }
@@ -234,15 +235,12 @@ def run_simulation(market_data: pd.DataFrame) -> pd.DataFrame:
 
 def main() -> None:
     results = run_simulation(load_market_data())
+    print()
     print("Four-year fixed-coupon Treasury bond with a futures hedge")
     print("Rates: FRED constant-maturity Treasury yields; futures: Yahoo Finance ZN=F closes.")
     print(
         "Assumptions: $1,000,000 face, 5% coupon, semiannual payments; "
         "hedge DV01 uses a 7-year 6% coupon proxy."
-    )
-    print(
-        "ZN=F is a continuous front-month series; CTD/conversion factors, "
-        "transaction costs, financing, and roll execution are not modeled."
     )
     print("\nZN=F futures details")
     print(
@@ -250,18 +248,18 @@ def main() -> None:
             [
                 "date",
                 "futures_price",
-                "estimated_futures_dv01",
-                "contracts_held",
-                "contracts_short_after_rebalance",
-                "futures_pnl",
+                "futures_dv01",
+                "contracts_before",
+                "contracts_after",
+                "period_futures_pnl",
             ]
         ].to_string(  # type: ignore[bad-argument-type]
             index=False,
             formatters={
                 "date": lambda value: value.strftime("%Y-%m-%d"),
                 "futures_price": "{:.4f}".format,
-                "estimated_futures_dv01": "${:,.2f}".format,
-                "futures_pnl": "${:,.0f}".format,
+                "futures_dv01": "${:,.2f}".format,
+                "period_futures_pnl": "${:,.0f}".format,
             },
         )
     )
@@ -276,9 +274,8 @@ def main() -> None:
                 "bond_dv01": "${:,.2f}".format,
                 "futures_price": "{:.4f}".format,
                 "estimated_futures_dv01": "${:,.2f}".format,
-                "coupon_cash": "${:,.0f}".format,
-                "principal_return": "${:,.0f}".format,
-                "futures_pnl": "${:,.0f}".format,
+                "cash_flow": "${:,.0f}".format,
+                "period_futures_pnl": "${:,.0f}".format,
                 "unhedged_pnl": "${:,.0f}".format,
                 "hedged_pnl": "${:,.0f}".format,
             },
